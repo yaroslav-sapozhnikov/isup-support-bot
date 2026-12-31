@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261230-05" author="support-bot-public">
+        <sql>
+            CREATE TEMP TABLE obsolete_dialog ON COMMIT DROP AS
+            SELECT DISTINCT dialog_id
+            FROM support_bot.message
+            WHERE simulated OR answer_type = 'TEST';
+
+            DELETE FROM support_bot.request
+            WHERE dialog_id IN (SELECT dialog_id FROM obsolete_dialog);
+            DELETE FROM support_bot.feedback
+            WHERE message_id IN (
+                SELECT id FROM support_bot.message
+                WHERE dialog_id IN (SELECT dialog_id FROM obsolete_dialog)
+            );
+            DELETE FROM support_bot.message_source
+            WHERE message_id IN (
+                SELECT id FROM support_bot.message
+                WHERE dialog_id IN (SELECT dialog_id FROM obsolete_dialog)
+            );
+            DELETE FROM support_bot.message
+            WHERE dialog_id IN (SELECT dialog_id FROM obsolete_dialog);
+            DELETE FROM support_bot.dialog
+            WHERE id IN (SELECT dialog_id FROM obsolete_dialog);
+
+            ALTER TABLE support_bot.dialog
+                DROP CONSTRAINT ck_dialog_processing,
+                DROP COLUMN processing_request_id,
+                DROP COLUMN processing_text,
+                DROP COLUMN processing_started_at,
+                DROP COLUMN processing_token;
+
+            ALTER TABLE support_bot.message
+                DROP CONSTRAINT uq_message_dialog_request,
+                DROP CONSTRAINT ck_message_author_fields,
+                DROP CONSTRAINT ck_message_bot_outcome,
+                DROP COLUMN client_request_id,
+                DROP COLUMN simulated,
+                ADD CONSTRAINT ck_message_author_fields CHECK (
+                    (author = 'USER' AND answer_to_id IS NULL AND answer_type IS NULL
+                        AND intent IS NULL AND confidence IS NULL AND action IS NULL
+                        AND chat_model IS NULL AND prompt_bundle_version IS NULL
+                        AND prompt_bundle_checksum IS NULL AND knowledge_document_ids IS NULL
+                        AND refusal_reason IS NULL AND error_code IS NULL)
+                    OR (author = 'BOT' AND answer_to_id IS NOT NULL AND answer_type IS NOT NULL
+                        AND answer_type IN ('AI', 'REFUSAL', 'ERROR'))
+                ),
+                ADD CONSTRAINT ck_message_bot_outcome CHECK (
+                    author = 'USER'
+                    OR (answer_type = 'AI' AND intent IS NOT NULL AND confidence IS NOT NULL
+                        AND action IS NOT NULL AND chat_model IS NOT NULL
+                        AND prompt_bundle_version IS NOT NULL AND prompt_bundle_checksum IS NOT NULL
+                        AND knowledge_document_ids IS NOT NULL)
+                    OR (answer_type = 'REFUSAL' AND action = 'REFUSE' AND refusal_reason IS NOT NULL)
+                    OR (answer_type = 'ERROR' AND error_code IS NOT NULL)
+                );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

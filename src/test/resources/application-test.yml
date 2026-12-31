@@ -1,0 +1,30 @@
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  datasource:
+    hikari:
+      schema: support_bot
+      connection-init-sql: CREATE SCHEMA IF NOT EXISTS support_bot; SET search_path TO support_bot, public
+  liquibase:
+    liquibase-schema: support_bot
+
+eureka:
+  client:
+    enabled: false
+
+security:
+  token:
+    system: test-system-token
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+support-bot:
+  knowledge:
+    enabled: true

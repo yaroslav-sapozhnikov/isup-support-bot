@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261229-01" author="support-bot-public">
+        <sql>
+            ALTER TABLE support_bot.dialog
+                ADD COLUMN created_at timestamptz,
+                ADD COLUMN updated_at timestamptz;
+            UPDATE support_bot.dialog
+            SET created_at = started_at,
+                updated_at = GREATEST(started_at, last_activity_at, COALESCE(closed_at, last_activity_at));
+            ALTER TABLE support_bot.dialog
+                ALTER COLUMN created_at SET NOT NULL,
+                ALTER COLUMN updated_at SET NOT NULL,
+                ALTER COLUMN created_at SET DEFAULT now(),
+                ALTER COLUMN updated_at SET DEFAULT now();
+
+            ALTER TABLE support_bot.message ADD COLUMN updated_at timestamptz;
+            UPDATE support_bot.message SET updated_at = created_at;
+            ALTER TABLE support_bot.message
+                ALTER COLUMN updated_at SET NOT NULL,
+                ALTER COLUMN updated_at SET DEFAULT now();
+
+            ALTER TABLE support_bot.knowledge_document ADD COLUMN updated_at timestamptz;
+            UPDATE support_bot.knowledge_document SET updated_at = created_at;
+            ALTER TABLE support_bot.knowledge_document
+                ALTER COLUMN updated_at SET NOT NULL,
+                ALTER COLUMN updated_at SET DEFAULT now();
+
+            ALTER TABLE support_bot.knowledge_version ADD COLUMN updated_at timestamptz;
+            UPDATE support_bot.knowledge_version
+            SET updated_at = GREATEST(
+                    created_at,
+                    COALESCE(processing_started_at, created_at),
+                    COALESCE(activated_at, created_at)
+            );
+            ALTER TABLE support_bot.knowledge_version
+                ALTER COLUMN updated_at SET NOT NULL,
+                ALTER COLUMN updated_at SET DEFAULT now();
+
+            ALTER TABLE support_bot.knowledge_chunk
+                ADD COLUMN created_at timestamptz,
+                ADD COLUMN updated_at timestamptz;
+            UPDATE support_bot.knowledge_chunk chunk
+            SET created_at = version.created_at,
+                updated_at = version.created_at
+            FROM support_bot.knowledge_version version
+            WHERE version.id = chunk.version_id;
+            ALTER TABLE support_bot.knowledge_chunk
+                ALTER COLUMN created_at SET NOT NULL,
+                ALTER COLUMN updated_at SET NOT NULL,
+                ALTER COLUMN created_at SET DEFAULT now(),
+                ALTER COLUMN updated_at SET DEFAULT now();
+        </sql>
+    </changeSet>
+</databaseChangeLog>

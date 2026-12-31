@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Демочат поддержки</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<main>
+    <section id="login-view" class="login-card">
+        <p class="eyebrow">Локальный стенд</p>
+        <h1>Чат поддержки</h1>
+        <p>Введите готовый тестовый Bearer-токен. Он хранится только в памяти этой страницы.</p>
+        <form id="login-form">
+            <label for="token-input">Bearer-токен</label>
+            <textarea id="token-input" rows="4" autocomplete="off" spellcheck="false" required></textarea>
+            <button id="login-button" type="submit">Войти</button>
+        </form>
+        <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <section id="chat-view" class="chat-layout" hidden>
+        <header class="topbar">
+            <div>
+                <p class="eyebrow">Локальный стенд</p>
+                <h1>Поддержка ИСУП</h1>
+            </div>
+            <nav class="section-nav" aria-label="Разделы">
+                <button id="chat-section-button" type="button" class="secondary">Чат</button>
+                <button id="requests-section-button" type="button" class="secondary">Обращения</button>
+                <button id="admin-section-button" type="button" class="secondary">Администрирование</button>
+            </nav>
+            <div class="session-actions">
+                <span id="user-id"></span>
+                <button id="logout-button" type="button" class="secondary">Выйти</button>
+            </div>
+        </header>
+        <div id="chat-workspace" class="workspace">
+            <aside class="sidebar">
+                <button id="new-dialog-button" type="button">Новый диалог</button>
+                <div id="dialog-list" class="dialog-list"></div>
+            </aside>
+            <section class="conversation">
+                <div class="conversation-heading">
+                    <div>
+                        <h2 id="dialog-title">Новый диалог</h2>
+                        <p id="dialog-meta" class="muted">Отправьте первый вопрос</p>
+                    </div>
+                    <button id="close-dialog-button" type="button" class="danger" hidden>Завершить диалог</button>
+                </div>
+                <div id="messages" class="messages" aria-live="polite"></div>
+                <p id="closed-note" class="closed-note" hidden>Диалог завершён, доступен только для чтения</p>
+                <form id="message-form" class="message-form">
+                    <label for="message-input">Сообщение</label>
+                    <textarea id="message-input" rows="4" maxlength="4000" required
+                              placeholder="Опишите вопрос"></textarea>
+                    <div class="message-actions">
+                        <button id="send-button" type="submit">Отправить</button>
+                        <button id="retry-button" type="button" class="secondary" hidden>Повторить</button>
+                        <button id="new-request-button" type="button" class="secondary" hidden>Отправить как новый запрос</button>
+                        <button id="refresh-dialog-button" type="button" class="secondary" hidden>Обновить историю</button>
+                    </div>
+                </form>
+                <p id="operation-status" class="muted" role="status"></p>
+                <p id="operation-error" class="error" role="alert"></p>
+            </section>
+        </div>
+
+        <section id="requests-workspace" class="workspace" hidden>
+            <aside class="sidebar">
+                <div class="knowledge-heading-row">
+                    <h2>Обращения</h2>
+                    <button id="admin-requests-refresh" type="button" class="secondary">Обновить</button>
+                </div>
+                <div class="admin-filters">
+                    <label for="admin-request-type">Тип</label>
+                    <select id="admin-request-type">
+                        <option value="">Все типы</option>
+                        <option value="BUG_REPORT">Баг-репорты</option>
+                        <option value="ESCALATION">Эскалации</option>
+                    </select>
+                    <label for="admin-request-status">Статус</label>
+                    <select id="admin-request-status">
+                        <option value="">Все статусы</option>
+                        <option value="PENDING">Ожидает</option>
+                        <option value="IN_PROGRESS">В работе</option>
+                        <option value="RESOLVED">Решено</option>
+                    </select>
+                </div>
+                <p id="admin-requests-error" class="error" role="alert"></p>
+                <div id="admin-requests-list" class="dialog-list"></div>
+            </aside>
+            <section id="admin-request-details" class="conversation">
+                <p class="empty-state">Выберите обращение</p>
+            </section>
+        </section>
+
+        <section id="admin-workspace" class="workspace" hidden>
+            <aside class="sidebar">
+                <div class="knowledge-heading-row">
+                    <h2>Аналитика</h2>
+                    <button id="analytics-refresh" type="button" class="secondary">Обновить</button>
+                </div>
+                <p id="analytics-error" class="error" role="alert"></p>
+                <div id="analytics-content" class="analytics-content"></div>
+            </aside>
+            <section class="conversation">
+                <section class="knowledge-panel" aria-labelledby="knowledge-heading">
+                    <div class="knowledge-heading-row">
+                        <h2 id="knowledge-heading">База знаний</h2>
+                        <button id="knowledge-refresh-button" type="button" class="secondary">Обновить</button>
+                    </div>
+                    <form id="knowledge-upload-form" class="knowledge-upload-form">
+                        <label for="knowledge-file">Markdown-файл</label>
+                        <input id="knowledge-file" type="file" accept=".md,text/markdown" required>
+                        <label for="knowledge-title">Название документа</label>
+                        <input id="knowledge-title" type="text" maxlength="300" required>
+                        <button id="knowledge-upload-button" type="submit">Загрузить документ</button>
+                    </form>
+                    <p id="knowledge-status" class="muted" role="status"></p>
+                    <p id="knowledge-error" class="error" role="alert"></p>
+                    <div id="knowledge-list" class="knowledge-list"></div>
+                </section>
+            </section>
+        </section>
+    </section>
+</main>
+<script src="/markdown.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

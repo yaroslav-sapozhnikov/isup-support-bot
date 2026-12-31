@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261230-01" author="support-bot-public">
+        <sql>
+            CREATE TABLE support_bot.request (
+                id uuid PRIMARY KEY,
+                request_type varchar(16) NOT NULL,
+                dialog_id uuid NOT NULL,
+                source_message_id uuid NOT NULL,
+                reporter_keycloak_id varchar(255) NOT NULL,
+                status varchar(16) NOT NULL,
+                priority varchar(16) NOT NULL,
+                revision integer NOT NULL,
+                title varchar(200),
+                description text,
+                number varchar(32),
+                confirmation_request_id uuid,
+                created_at timestamptz NOT NULL,
+                updated_at timestamptz NOT NULL,
+                confirmed_at timestamptz,
+                CONSTRAINT fk_request_dialog FOREIGN KEY (dialog_id) REFERENCES support_bot.dialog (id),
+                CONSTRAINT fk_request_source_message FOREIGN KEY (source_message_id) REFERENCES support_bot.message (id),
+                CONSTRAINT uq_request_number UNIQUE (number),
+                CONSTRAINT uq_request_confirmation UNIQUE (reporter_keycloak_id, confirmation_request_id),
+                CONSTRAINT ck_request_type CHECK (request_type IN ('BUG_REPORT', 'ESCALATION')),
+                CONSTRAINT ck_request_status CHECK (status IN ('FORMING', 'PENDING', 'IN_PROGRESS', 'RESOLVED', 'CANCELLED')),
+                CONSTRAINT ck_request_priority CHECK (priority IN ('LOW', 'NORMAL', 'HIGH')),
+                CONSTRAINT ck_request_revision CHECK (revision > 0),
+                CONSTRAINT ck_request_title CHECK (title IS NULL OR char_length(btrim(title)) BETWEEN 1 AND 200),
+                CONSTRAINT ck_request_description CHECK (
+                    description IS NULL OR char_length(btrim(description)) BETWEEN 1 AND 20000
+                ),
+                CONSTRAINT ck_request_confirmation CHECK (
+                    (status = 'FORMING' AND number IS NULL AND confirmation_request_id IS NULL AND confirmed_at IS NULL)
+                    OR (status &lt;&gt; 'FORMING' AND number IS NOT NULL AND confirmation_request_id IS NOT NULL
+                        AND confirmed_at IS NOT NULL AND COALESCE(char_length(btrim(title)), 0) &gt; 0
+                        AND COALESCE(char_length(btrim(description)), 0) &gt; 0)
+                ),
+                CONSTRAINT ck_request_timestamps CHECK (
+                    updated_at &gt;= created_at AND (confirmed_at IS NULL OR confirmed_at &gt;= created_at)
+                )
+            );
+            CREATE UNIQUE INDEX uq_request_forming
+                ON support_bot.request (dialog_id, request_type) WHERE status = 'FORMING';
+            CREATE INDEX ix_request_confirmed ON support_bot.request (created_at, id) WHERE status &lt;&gt; 'FORMING';
+            CREATE INDEX ix_request_type_status ON support_bot.request (request_type, status, created_at, id);
+
+            INSERT INTO support_bot.request (
+                id, request_type, dialog_id, source_message_id, reporter_keycloak_id,
+                status, priority, revision, title, description, number, confirmation_request_id,
+                created_at, updated_at, confirmed_at
+            )
+            SELECT
+                id, 'BUG_REPORT', dialog_id, source_message_id, reporter_keycloak_id,
+                status, priority, revision, title,
+                nullif(concat_ws(E'\n\n',
+                    CASE WHEN description IS NOT NULL THEN '## Описание' || E'\n\n' || description END,
+                    CASE WHEN steps IS NOT NULL THEN '## Шаги воспроизведения' || E'\n\n' || steps END,
+                    CASE WHEN expected_result IS NOT NULL
+                        THEN '## Ожидаемый результат' || E'\n\n' || expected_result END,
+                    CASE WHEN actual_result IS NOT NULL
+                        THEN '## Фактический результат' || E'\n\n' || actual_result END,
+                    CASE WHEN occurred_at IS NOT NULL
+                        THEN '## Время возникновения' || E'\n\n'
+                            || to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END,
+                    CASE WHEN reporter_role IS NOT NULL THEN '## Роль' || E'\n\n' || reporter_role END,
+                    CASE WHEN object_reference IS NOT NULL
+                        THEN '## Объект ИСУП' || E'\n\n' || object_reference END,
+                    CASE WHEN environment IS NOT NULL THEN '## Окружение' || E'\n\n' || environment END
+                ), ''),
+                number, confirmation_request_id, created_at, updated_at, confirmed_at
+            FROM support_bot.bug_report;
+
+            INSERT INTO support_bot.request (
+                id, request_type, dialog_id, source_message_id, reporter_keycloak_id,
+                status, priority, revision, title, description, number, confirmation_request_id,
+                created_at, updated_at, confirmed_at
+            )
+            SELECT
+                id, 'ESCALATION', dialog_id, source_message_id, reporter_keycloak_id,
+                status, priority, revision, 'Обращение к специалисту',
+                nullif(concat_ws(E'\n\n',
+                    CASE WHEN request_text IS NOT NULL THEN '## Обращение' || E'\n\n' || request_text END,
+                    CASE WHEN reason IS NOT NULL THEN '## Причина передачи' || E'\n\n' || reason END
+                ), ''),
+                number, confirmation_request_id, created_at, updated_at, confirmed_at
+            FROM support_bot.escalation;
+        </sql>
+        <sql splitStatements="false">
+            DO $$
+            BEGIN
+                IF (SELECT COUNT(*) FROM support_bot.request) &lt;&gt;
+                   (SELECT COUNT(*) FROM support_bot.bug_report) + (SELECT COUNT(*) FROM support_bot.escalation) THEN
+                    RAISE EXCEPTION 'Unified request backfill count mismatch';
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM support_bot.bug_report b
+                    LEFT JOIN support_bot.request r ON r.id = b.id AND r.request_type = 'BUG_REPORT'
+                    WHERE r.id IS NULL
+                ) OR EXISTS (
+                    SELECT 1 FROM support_bot.escalation e
+                    LEFT JOIN support_bot.request r ON r.id = e.id AND r.request_type = 'ESCALATION'
+                    WHERE r.id IS NULL
+                ) THEN
+                    RAISE EXCEPTION 'Unified request backfill is missing source IDs';
+                END IF;
+            END $$;
+        </sql>
+    </changeSet>
+    <changeSet id="20261230-02" author="support-bot-public">
+        <sql>
+            ALTER TABLE support_bot.dialog
+                ADD COLUMN awaiting_request_confirmation boolean NOT NULL DEFAULT false,
+                ADD CONSTRAINT ck_dialog_request_confirmation CHECK (
+                    NOT (awaiting_clarification AND awaiting_request_confirmation)
+                );
+
+            ALTER TABLE support_bot.message DROP CONSTRAINT ck_message_action;
+            ALTER TABLE support_bot.message
+                ADD CONSTRAINT ck_message_action CHECK (
+                    action IS NULL OR action IN (
+                        'ANSWER', 'ASK_CLARIFICATION', 'OFFER_BUG_REPORT', 'OFFER_ESCALATION',
+                        'DRAFT_BUG_REPORT', 'DRAFT_ESCALATION', 'REFUSE'
+                    )
+                );
+        </sql>
+        <sql splitStatements="false">
+            DO $$
+            BEGIN
+                IF (SELECT COUNT(*) FROM support_bot.request) &lt;&gt;
+                   (SELECT COUNT(*) FROM support_bot.bug_report) + (SELECT COUNT(*) FROM support_bot.escalation) THEN
+                    RAISE EXCEPTION 'Legacy request tables are not empty after backfill';
+                END IF;
+            END $$;
+        </sql>
+        <sql>
+            DROP TABLE support_bot.bug_report;
+            DROP TABLE support_bot.escalation;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

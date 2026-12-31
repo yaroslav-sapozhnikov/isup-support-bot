@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261230-03" author="support-bot-public">
+        <sql>
+            DROP INDEX support_bot.uq_request_forming;
+
+            DELETE FROM support_bot.request
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (
+                        PARTITION BY dialog_id ORDER BY created_at DESC, id DESC
+                    ) AS position
+                    FROM support_bot.request
+                ) ranked
+                WHERE position &gt; 1
+            );
+
+            ALTER TABLE support_bot.request
+                DROP CONSTRAINT uq_request_confirmation,
+                DROP CONSTRAINT ck_request_confirmation,
+                DROP COLUMN confirmation_request_id,
+                ADD CONSTRAINT uq_request_dialog UNIQUE (dialog_id),
+                ADD CONSTRAINT ck_request_confirmation CHECK (
+                    (status = 'FORMING' AND number IS NULL AND confirmed_at IS NULL)
+                    OR (status &lt;&gt; 'FORMING' AND number IS NOT NULL
+                        AND COALESCE(char_length(btrim(number)), 0) &gt; 0
+                        AND confirmed_at IS NOT NULL AND COALESCE(char_length(btrim(title)), 0) &gt; 0
+                        AND COALESCE(char_length(btrim(description)), 0) &gt; 0)
+                );
+
+            DROP TABLE support_bot.confirmation_request;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

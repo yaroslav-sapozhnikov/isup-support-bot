@@ -1,0 +1,22 @@
+services:
+  postgres:
+    container_name: support-bot-postgres
+    image: pgvector/pgvector:0.8.0-pg16
+    environment:
+      POSTGRES_DB: isup
+      POSTGRES_USER: "${ISUP_DB_USERNAME:?Set ISUP_DB_USERNAME in .env}"
+      POSTGRES_PASSWORD: "${ISUP_DB_PASSWORD:?Set ISUP_DB_PASSWORD in .env}"
+    ports:
+      - "127.0.0.1:${ISUP_DB_PORT:-15432}:5432"
+    volumes:
+      - support-bot-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  support-bot-postgres-data:
+    name: support-bot-postgres-data

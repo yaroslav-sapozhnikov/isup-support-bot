@@ -1,0 +1,31 @@
+server:
+  address: 127.0.0.1
+  port: ${SUPPORT_BOT_PORT:18081}
+
+spring:
+  config:
+    import: configserver:${CONFIG_SERVICE_URL:http://127.0.0.1:8761/config}
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:${ISUP_DB_PORT:15432}/isup
+    username: ${ISUP_DB_USERNAME}
+    password: ${ISUP_DB_PASSWORD}
+    hikari:
+      schema: support_bot
+      connection-init-sql: CREATE SCHEMA IF NOT EXISTS support_bot; SET search_path TO support_bot, public
+  liquibase:
+    liquibase-schema: support_bot
+
+eureka:
+  instance:
+    prefer-ip-address: true
+    ip-address: 127.0.0.1
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+support-bot:
+  knowledge:
+    enabled: false

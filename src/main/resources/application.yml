@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: support-bot
+  liquibase:
+    change-log: classpath:/db/master.xml
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+support-bot:
+  cloud-ru:
+    base-url: ${CLOUD_RU_BASE_URL:https://foundation-models.api.cloud.ru/v1}
+    api-key: ${CLOUD_RU_API_KEY}
+    chat-model: ${CLOUD_RU_CHAT_MODEL}
+    embedding-model: ai-sage/Giga-Embeddings-instruct-480M
+  ai:
+    connect-timeout: 5s
+    read-timeout: 45s
+    embedding-read-timeout: 60s
+    operation-timeout: 150s
+    prompt-max-chars: 16000
+  dialog:
+    history-pairs: 6
+  knowledge:
+    enabled: true
+    top-k: 5
+    similarity-threshold: 0.60
+    max-chunk-tokens: 500
+    max-query-tokens: 512
+    embedding-batch-size: 16

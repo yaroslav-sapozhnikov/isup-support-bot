@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Тесты демочата</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section id="login-view">
+    <form id="login-form"><textarea id="token-input"></textarea><button id="login-button"></button></form>
+    <p id="login-error"></p>
+</section>
+<section id="chat-view" class="chat-layout">
+    <header class="topbar"><span id="user-id"></span><button id="logout-button"></button>
+        <button id="chat-section-button" type="button"></button>
+        <button id="requests-section-button" type="button"></button>
+        <button id="admin-section-button" type="button"></button>
+    </header>
+    <div id="chat-workspace" class="workspace">
+        <aside class="sidebar">
+            <button id="new-dialog-button"></button>
+            <div id="dialog-list"></div>
+            <button id="knowledge-refresh-button" type="button"></button>
+            <form id="knowledge-upload-form"><input id="knowledge-file" type="file">
+                <input id="knowledge-title" type="text"><button id="knowledge-upload-button" type="submit"></button></form>
+            <p id="knowledge-status"></p><p id="knowledge-error"></p><div id="knowledge-list"></div>
+        </aside>
+        <section class="conversation">
+            <div class="conversation-heading"><h2 id="dialog-title"></h2><p id="dialog-meta"></p></div>
+            <button id="close-dialog-button"></button><div id="messages" class="messages"></div><p id="closed-note"></p>
+            <form id="message-form" class="message-form"><textarea id="message-input"></textarea><button id="send-button"></button>
+                <button id="retry-button" type="button"></button><button id="new-request-button" type="button" hidden></button>
+                <button id="refresh-dialog-button" type="button" hidden></button></form>
+            <p id="operation-status"></p><p id="operation-error"></p>
+        </section>
+    </div>
+    <section id="requests-workspace" hidden>
+        <button id="admin-requests-refresh" type="button"></button>
+        <select id="admin-request-type"><option value="">Все</option><option value="BUG_REPORT">Баги</option></select>
+        <select id="admin-request-status"><option value="">Все</option><option value="IN_PROGRESS">В работе</option></select>
+        <p id="admin-requests-error"></p><div id="admin-requests-list"></div>
+        <div id="admin-request-details"></div>
+    </section>
+    <section id="admin-workspace" hidden>
+        <button id="analytics-refresh" type="button"></button>
+        <p id="analytics-error"></p><div id="analytics-content"></div>
+    </section>
+</section>
+<pre id="test-results"></pre>
+<script src="markdown.js"></script>
+<script src="app.test.js"></script>
+<script src="app.js"></script>
+<script>runDemoTests();</script>
+</body>
+</html>

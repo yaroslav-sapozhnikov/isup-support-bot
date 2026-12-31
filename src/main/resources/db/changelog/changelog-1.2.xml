@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261215-02" author="support-bot-public">
+        <sql>
+            ALTER TABLE support_bot.dialog
+                ADD COLUMN processing_request_id uuid,
+                ADD COLUMN processing_text text,
+                ADD COLUMN processing_started_at timestamptz,
+                ADD COLUMN processing_token uuid,
+                ADD COLUMN scenario_intent varchar(24),
+                ADD COLUMN awaiting_clarification boolean NOT NULL DEFAULT false,
+                ADD COLUMN clarification_failures integer NOT NULL DEFAULT 0,
+                ADD CONSTRAINT ck_dialog_processing CHECK (
+                    (processing_request_id IS NULL AND processing_text IS NULL
+                        AND processing_started_at IS NULL AND processing_token IS NULL)
+                    OR (processing_request_id IS NOT NULL AND processing_text IS NOT NULL
+                        AND processing_started_at IS NOT NULL AND processing_token IS NOT NULL
+                        AND char_length(btrim(processing_text)) BETWEEN 1 AND 4000)
+                ),
+                ADD CONSTRAINT ck_dialog_scenario CHECK (
+                    scenario_intent IS NULL
+                    OR scenario_intent IN ('CONSULTATION', 'BUG_REPORT', 'ESCALATION')
+                ),
+                ADD CONSTRAINT ck_dialog_clarification_failures CHECK (
+                    clarification_failures BETWEEN 0 AND 3
+                );
+
+            ALTER TABLE support_bot.message
+                ADD COLUMN simulated boolean NOT NULL DEFAULT true,
+                ADD COLUMN intent varchar(24),
+                ADD COLUMN confidence numeric(5,4),
+                ADD COLUMN action varchar(32),
+                ADD COLUMN chat_model varchar(256),
+                ADD COLUMN prompt_bundle_version varchar(32),
+                ADD COLUMN prompt_bundle_checksum char(64),
+                ADD COLUMN knowledge_version_ids jsonb,
+                ADD COLUMN refusal_reason varchar(48),
+                ADD COLUMN error_code varchar(48),
+                DROP CONSTRAINT ck_message_author_fields,
+                ADD CONSTRAINT ck_message_author_fields CHECK (
+                    (author = 'USER' AND client_request_id IS NOT NULL
+                        AND answer_to_id IS NULL AND answer_type IS NULL
+                        AND intent IS NULL AND confidence IS NULL AND action IS NULL
+                        AND chat_model IS NULL AND prompt_bundle_version IS NULL
+                        AND prompt_bundle_checksum IS NULL AND knowledge_version_ids IS NULL
+                        AND refusal_reason IS NULL AND error_code IS NULL)
+                    OR (author = 'BOT' AND client_request_id IS NULL
+                        AND answer_to_id IS NOT NULL AND answer_type IS NOT NULL
+                        AND answer_type IN ('TEST', 'AI', 'REFUSAL', 'ERROR'))
+                ),
+                ADD CONSTRAINT ck_message_bot_outcome CHECK (
+                    author = 'USER' OR answer_type = 'TEST'
+                    OR (answer_type = 'AI' AND intent IS NOT NULL AND confidence IS NOT NULL
+                        AND action IS NOT NULL AND chat_model IS NOT NULL
+                        AND prompt_bundle_version IS NOT NULL AND prompt_bundle_checksum IS NOT NULL
+                        AND knowledge_version_ids IS NOT NULL)
+                    OR (answer_type = 'REFUSAL' AND action = 'REFUSE' AND refusal_reason IS NOT NULL)
+                    OR (answer_type = 'ERROR' AND error_code IS NOT NULL)
+                ),
+                ADD CONSTRAINT ck_message_intent CHECK (
+                    intent IS NULL OR intent IN ('CONSULTATION', 'BUG_REPORT', 'ESCALATION', 'CLARIFICATION')
+                ),
+                ADD CONSTRAINT ck_message_action CHECK (
+                    action IS NULL OR action IN (
+                        'ANSWER', 'ASK_CLARIFICATION', 'DRAFT_BUG_REPORT', 'DRAFT_ESCALATION', 'REFUSE'
+                    )
+                ),
+                ADD CONSTRAINT ck_message_confidence CHECK (confidence BETWEEN 0 AND 1),
+                ADD CONSTRAINT ck_message_knowledge_versions CHECK (
+                    knowledge_version_ids IS NULL OR jsonb_typeof(knowledge_version_ids) = 'array'
+                ),
+                ADD CONSTRAINT ck_message_refusal_reason CHECK (
+                    refusal_reason IS NULL OR refusal_reason IN (
+                        'NO_ACTIVE_KNOWLEDGE', 'LOW_SIMILARITY', 'MODEL_NO_SUPPORT',
+                        'SOURCE_VALIDATION_FAILED', 'OUT_OF_SCOPE', 'PROMPT_LIMIT_EXCEEDED'
+                    )
+                ),
+                ADD CONSTRAINT ck_message_error_code CHECK (
+                    (answer_type = 'ERROR' AND error_code IN ('PROVIDER_INVALID_RESPONSE', 'PROVIDER_UNAVAILABLE'))
+                    OR (answer_type IS DISTINCT FROM 'ERROR' AND error_code IS NULL)
+                );
+        </sql>
+    </changeSet>
+    <changeSet id="20261217-01" author="support-bot-public">
+        <sql>
+            CREATE TABLE support_bot.knowledge_document (
+                id uuid PRIMARY KEY,
+                creation_request_id uuid NOT NULL,
+                title varchar(200) NOT NULL,
+                created_by varchar(255) NOT NULL,
+                created_at timestamptz NOT NULL,
+                CONSTRAINT uq_knowledge_document_creation_request UNIQUE (created_by, creation_request_id),
+                CONSTRAINT ck_knowledge_document_title CHECK (char_length(btrim(title)) BETWEEN 1 AND 200)
+            );
+
+            CREATE TABLE support_bot.knowledge_version (
+                id uuid PRIMARY KEY,
+                document_id uuid NOT NULL,
+                version_number integer NOT NULL,
+                markdown text NOT NULL,
+                checksum char(64) NOT NULL,
+                status varchar(16) NOT NULL,
+                embedding_provider varchar(16) NOT NULL,
+                embedding_model varchar(128) NOT NULL,
+                embedding_dimensions integer NOT NULL,
+                created_by varchar(255) NOT NULL,
+                created_at timestamptz NOT NULL,
+                processing_started_at timestamptz,
+                processing_token uuid,
+                activated_at timestamptz,
+                failure_code varchar(64),
+                CONSTRAINT fk_knowledge_version_document
+                    FOREIGN KEY (document_id) REFERENCES support_bot.knowledge_document (id),
+                CONSTRAINT uq_knowledge_version_number UNIQUE (document_id, version_number),
+                CONSTRAINT uq_knowledge_version_checksum UNIQUE (document_id, checksum),
+                CONSTRAINT ck_knowledge_version_number CHECK (version_number > 0),
+                CONSTRAINT ck_knowledge_version_markdown CHECK (char_length(btrim(markdown)) > 0),
+                CONSTRAINT ck_knowledge_version_checksum CHECK (char_length(checksum) = 64),
+                CONSTRAINT ck_knowledge_version_status CHECK (
+                    status IN ('PREPARING', 'ACTIVE', 'SUPERSEDED', 'FAILED')
+                ),
+                CONSTRAINT ck_knowledge_version_provider CHECK (
+                    embedding_provider IN ('STUB', 'GIGACHAT', 'CLOUD_RU')
+                ),
+                CONSTRAINT ck_knowledge_version_dimensions CHECK (embedding_dimensions = 1024),
+                CONSTRAINT ck_knowledge_version_activation CHECK (
+                    (status IN ('ACTIVE', 'SUPERSEDED') AND activated_at IS NOT NULL)
+                    OR (status IN ('PREPARING', 'FAILED') AND activated_at IS NULL)
+                ),
+                CONSTRAINT ck_knowledge_version_processing CHECK (
+                    (status = 'PREPARING' AND processing_started_at IS NOT NULL AND processing_token IS NOT NULL)
+                    OR (status &lt;&gt; 'PREPARING' AND processing_started_at IS NULL AND processing_token IS NULL)
+                ),
+                CONSTRAINT ck_knowledge_version_failure CHECK (
+                    (status = 'FAILED' AND failure_code IS NOT NULL AND char_length(btrim(failure_code)) > 0)
+                    OR (status &lt;&gt; 'FAILED' AND failure_code IS NULL)
+                )
+            );
+
+            CREATE UNIQUE INDEX uq_knowledge_version_active
+                ON support_bot.knowledge_version (document_id) WHERE status = 'ACTIVE';
+            CREATE UNIQUE INDEX uq_knowledge_version_preparing
+                ON support_bot.knowledge_version (document_id) WHERE status = 'PREPARING';
+
+            CREATE TABLE support_bot.knowledge_chunk (
+                id uuid PRIMARY KEY,
+                version_id uuid NOT NULL,
+                chunk_index integer NOT NULL,
+                section_title text NOT NULL,
+                content text NOT NULL,
+                embedding_text text NOT NULL,
+                token_count integer NOT NULL,
+                embedding vector(1024),
+                CONSTRAINT fk_knowledge_chunk_version
+                    FOREIGN KEY (version_id) REFERENCES support_bot.knowledge_version (id),
+                CONSTRAINT uq_knowledge_chunk_index UNIQUE (version_id, chunk_index),
+                CONSTRAINT ck_knowledge_chunk_index CHECK (chunk_index >= 0),
+                CONSTRAINT ck_knowledge_chunk_section CHECK (char_length(btrim(section_title)) > 0),
+                CONSTRAINT ck_knowledge_chunk_content CHECK (char_length(btrim(content)) > 0),
+                CONSTRAINT ck_knowledge_chunk_embedding_text CHECK (char_length(btrim(embedding_text)) > 0),
+                CONSTRAINT ck_knowledge_chunk_tokens CHECK (token_count BETWEEN 1 AND 500)
+            );
+
+            CREATE TABLE support_bot.message_source (
+                message_id uuid NOT NULL,
+                chunk_id uuid NOT NULL,
+                rank integer NOT NULL,
+                similarity numeric(8,6) NOT NULL,
+                quote text NOT NULL,
+                PRIMARY KEY (message_id, chunk_id),
+                CONSTRAINT fk_message_source_message
+                    FOREIGN KEY (message_id) REFERENCES support_bot.message (id),
+                CONSTRAINT fk_message_source_chunk
+                    FOREIGN KEY (chunk_id) REFERENCES support_bot.knowledge_chunk (id),
+                CONSTRAINT uq_message_source_rank UNIQUE (message_id, rank),
+                CONSTRAINT ck_message_source_rank CHECK (rank > 0),
+                CONSTRAINT ck_message_source_quote CHECK (char_length(btrim(quote)) > 0)
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

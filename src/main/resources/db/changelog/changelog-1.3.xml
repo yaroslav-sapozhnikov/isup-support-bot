@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261218-01" author="support-bot-public">
+        <sql>
+            CREATE SEQUENCE support_bot.bug_report_number_seq START 1;
+            CREATE SEQUENCE support_bot.escalation_number_seq START 1;
+
+            CREATE TABLE support_bot.bug_report (
+                id uuid PRIMARY KEY,
+                dialog_id uuid NOT NULL,
+                source_message_id uuid NOT NULL,
+                reporter_keycloak_id varchar(255) NOT NULL,
+                status varchar(16) NOT NULL,
+                priority varchar(16) NOT NULL,
+                revision integer NOT NULL,
+                title varchar(200),
+                description text,
+                steps text,
+                expected_result text,
+                actual_result text,
+                occurred_at timestamptz,
+                reporter_role varchar(255),
+                object_reference varchar(500),
+                environment text,
+                manual_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+                missing_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+                number varchar(32),
+                confirmation_request_id uuid,
+                created_at timestamptz NOT NULL,
+                updated_at timestamptz NOT NULL,
+                confirmed_at timestamptz,
+                CONSTRAINT fk_bug_report_dialog FOREIGN KEY (dialog_id) REFERENCES support_bot.dialog (id),
+                CONSTRAINT fk_bug_report_source_message FOREIGN KEY (source_message_id) REFERENCES support_bot.message (id),
+                CONSTRAINT uq_bug_report_number UNIQUE (number),
+                CONSTRAINT uq_bug_report_confirmation UNIQUE (reporter_keycloak_id, confirmation_request_id),
+                CONSTRAINT ck_bug_report_status CHECK (status IN ('FORMING', 'PENDING', 'IN_PROGRESS', 'RESOLVED', 'CANCELLED')),
+                CONSTRAINT ck_bug_report_priority CHECK (priority IN ('LOW', 'NORMAL', 'HIGH')),
+                CONSTRAINT ck_bug_report_revision CHECK (revision > 0),
+                CONSTRAINT ck_bug_report_title CHECK (title IS NULL OR char_length(btrim(title)) BETWEEN 1 AND 200),
+                CONSTRAINT ck_bug_report_description CHECK (description IS NULL OR char_length(btrim(description)) BETWEEN 1 AND 4000),
+                CONSTRAINT ck_bug_report_steps CHECK (steps IS NULL OR char_length(btrim(steps)) BETWEEN 1 AND 4000),
+                CONSTRAINT ck_bug_report_expected CHECK (expected_result IS NULL OR char_length(btrim(expected_result)) BETWEEN 1 AND 4000),
+                CONSTRAINT ck_bug_report_actual CHECK (actual_result IS NULL OR char_length(btrim(actual_result)) BETWEEN 1 AND 4000),
+                CONSTRAINT ck_bug_report_role CHECK (reporter_role IS NULL OR char_length(btrim(reporter_role)) BETWEEN 1 AND 255),
+                CONSTRAINT ck_bug_report_object CHECK (object_reference IS NULL OR char_length(btrim(object_reference)) BETWEEN 1 AND 500),
+                CONSTRAINT ck_bug_report_environment CHECK (environment IS NULL OR char_length(btrim(environment)) BETWEEN 1 AND 2000),
+                CONSTRAINT ck_bug_report_fields CHECK (
+                    jsonb_typeof(manual_fields) = 'array' AND jsonb_typeof(missing_fields) = 'array'
+                ),
+                CONSTRAINT ck_bug_report_confirmation CHECK (
+                    (status = 'FORMING' AND number IS NULL AND confirmation_request_id IS NULL AND confirmed_at IS NULL)
+                    OR (status &lt;&gt; 'FORMING' AND number IS NOT NULL AND confirmation_request_id IS NOT NULL
+                        AND confirmed_at IS NOT NULL AND COALESCE(char_length(btrim(title)), 0) &gt; 0
+                        AND COALESCE(char_length(btrim(description)), 0) &gt; 0 AND COALESCE(char_length(btrim(steps)), 0) &gt; 0
+                        AND COALESCE(char_length(btrim(expected_result)), 0) &gt; 0 AND COALESCE(char_length(btrim(actual_result)), 0) &gt; 0)
+                ),
+                CONSTRAINT ck_bug_report_timestamps CHECK (updated_at &gt;= created_at AND (confirmed_at IS NULL OR confirmed_at &gt;= created_at))
+            );
+            CREATE UNIQUE INDEX uq_bug_report_forming ON support_bot.bug_report (dialog_id) WHERE status = 'FORMING';
+            CREATE INDEX ix_bug_report_confirmed ON support_bot.bug_report (created_at, id) WHERE status &lt;&gt; 'FORMING';
+
+            CREATE TABLE support_bot.escalation (
+                id uuid PRIMARY KEY,
+                dialog_id uuid NOT NULL,
+                source_message_id uuid NOT NULL,
+                reporter_keycloak_id varchar(255) NOT NULL,
+                status varchar(16) NOT NULL,
+                priority varchar(16) NOT NULL,
+                revision integer NOT NULL,
+                request_text text,
+                reason text,
+                manual_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+                missing_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+                number varchar(32),
+                confirmation_request_id uuid,
+                created_at timestamptz NOT NULL,
+                updated_at timestamptz NOT NULL,
+                confirmed_at timestamptz,
+                CONSTRAINT fk_escalation_dialog FOREIGN KEY (dialog_id) REFERENCES support_bot.dialog (id),
+                CONSTRAINT fk_escalation_source_message FOREIGN KEY (source_message_id) REFERENCES support_bot.message (id),
+                CONSTRAINT uq_escalation_number UNIQUE (number),
+                CONSTRAINT uq_escalation_confirmation UNIQUE (reporter_keycloak_id, confirmation_request_id),
+                CONSTRAINT ck_escalation_status CHECK (status IN ('FORMING', 'PENDING', 'IN_PROGRESS', 'RESOLVED', 'CANCELLED')),
+                CONSTRAINT ck_escalation_priority CHECK (priority IN ('LOW', 'NORMAL', 'HIGH')),
+                CONSTRAINT ck_escalation_revision CHECK (revision > 0),
+                CONSTRAINT ck_escalation_request_text CHECK (request_text IS NULL OR char_length(btrim(request_text)) BETWEEN 1 AND 6000),
+                CONSTRAINT ck_escalation_reason CHECK (reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 2000),
+                CONSTRAINT ck_escalation_fields CHECK (
+                    jsonb_typeof(manual_fields) = 'array' AND jsonb_typeof(missing_fields) = 'array'
+                ),
+                CONSTRAINT ck_escalation_confirmation CHECK (
+                    (status = 'FORMING' AND number IS NULL AND confirmation_request_id IS NULL AND confirmed_at IS NULL)
+                    OR (status &lt;&gt; 'FORMING' AND number IS NOT NULL AND confirmation_request_id IS NOT NULL
+                        AND confirmed_at IS NOT NULL AND COALESCE(char_length(btrim(request_text)), 0) &gt; 0
+                        AND COALESCE(char_length(btrim(reason)), 0) &gt; 0)
+                ),
+                CONSTRAINT ck_escalation_timestamps CHECK (updated_at &gt;= created_at AND (confirmed_at IS NULL OR confirmed_at &gt;= created_at))
+            );
+            CREATE UNIQUE INDEX uq_escalation_forming ON support_bot.escalation (dialog_id) WHERE status = 'FORMING';
+            CREATE INDEX ix_escalation_confirmed ON support_bot.escalation (created_at, id) WHERE status &lt;&gt; 'FORMING';
+
+            CREATE TABLE support_bot.feedback (
+                message_id uuid NOT NULL,
+                keycloak_id varchar(255) NOT NULL,
+                rating integer NOT NULL,
+                comment text,
+                created_at timestamptz NOT NULL,
+                updated_at timestamptz NOT NULL,
+                PRIMARY KEY (message_id, keycloak_id),
+                CONSTRAINT fk_feedback_message FOREIGN KEY (message_id) REFERENCES support_bot.message (id),
+                CONSTRAINT ck_feedback_rating CHECK (rating BETWEEN 1 AND 5),
+                CONSTRAINT ck_feedback_comment CHECK (comment IS NULL OR char_length(comment) &lt;= 2000),
+                CONSTRAINT ck_feedback_timestamps CHECK (updated_at &gt;= created_at)
+            );
+        </sql>
+    </changeSet>
+    <changeSet id="20261219-01" author="support-bot-public">
+        <sql>
+            CREATE TABLE support_bot.confirmation_request (
+                reporter_keycloak_id varchar(255) NOT NULL,
+                request_id uuid NOT NULL,
+                request_type varchar(16) NOT NULL,
+                request_record_id uuid NOT NULL,
+                revision integer NOT NULL,
+                CONSTRAINT pk_confirmation_request PRIMARY KEY (reporter_keycloak_id, request_id),
+                CONSTRAINT ck_confirmation_request_type CHECK (request_type IN ('BUG_REPORT', 'ESCALATION')),
+                CONSTRAINT ck_confirmation_request_revision CHECK (revision &gt; 0)
+            );
+            CREATE INDEX ix_confirmation_request_record
+                ON support_bot.confirmation_request (request_type, request_record_id);
+
+            INSERT INTO support_bot.confirmation_request (
+                reporter_keycloak_id, request_id, request_type, request_record_id, revision
+            )
+            SELECT reporter_keycloak_id, confirmation_request_id, 'BUG_REPORT', id, revision
+            FROM support_bot.bug_report
+            WHERE confirmation_request_id IS NOT NULL
+            ON CONFLICT (reporter_keycloak_id, request_id) DO NOTHING;
+
+            INSERT INTO support_bot.confirmation_request (
+                reporter_keycloak_id, request_id, request_type, request_record_id, revision
+            )
+            SELECT reporter_keycloak_id, confirmation_request_id, 'ESCALATION', id, revision
+            FROM support_bot.escalation
+            WHERE confirmation_request_id IS NOT NULL
+            ON CONFLICT (reporter_keycloak_id, request_id) DO NOTHING;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

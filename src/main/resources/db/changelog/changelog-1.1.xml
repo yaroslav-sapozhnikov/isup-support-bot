@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261215-01" author="support-bot-public">
+        <sql>
+            CREATE TABLE support_bot.dialog (
+                id uuid PRIMARY KEY,
+                owner_keycloak_id varchar(255) NOT NULL,
+                creation_request_id uuid NOT NULL,
+                title varchar(80) NOT NULL,
+                status varchar(16) NOT NULL,
+                started_at timestamptz NOT NULL,
+                last_activity_at timestamptz NOT NULL,
+                closed_at timestamptz,
+                CONSTRAINT uq_dialog_owner_creation_request UNIQUE (owner_keycloak_id, creation_request_id),
+                CONSTRAINT ck_dialog_status CHECK (status IN ('ACTIVE', 'CLOSED')),
+                CONSTRAINT ck_dialog_closed_at CHECK (
+                    (status = 'ACTIVE' AND closed_at IS NULL)
+                    OR (status = 'CLOSED' AND closed_at IS NOT NULL)
+                ),
+                CONSTRAINT ck_dialog_title CHECK (char_length(btrim(title)) BETWEEN 1 AND 80),
+                CONSTRAINT ck_dialog_activity CHECK (last_activity_at >= started_at)
+            );
+
+            CREATE INDEX ix_dialog_owner_activity
+                ON support_bot.dialog (owner_keycloak_id, last_activity_at DESC, id DESC);
+
+            CREATE TABLE support_bot.message (
+                id uuid PRIMARY KEY,
+                dialog_id uuid NOT NULL,
+                author varchar(16) NOT NULL,
+                text text NOT NULL,
+                client_request_id uuid,
+                answer_to_id uuid,
+                answer_type varchar(16),
+                created_at timestamptz NOT NULL,
+                CONSTRAINT fk_message_dialog FOREIGN KEY (dialog_id) REFERENCES support_bot.dialog (id),
+                CONSTRAINT fk_message_answer_to FOREIGN KEY (answer_to_id) REFERENCES support_bot.message (id),
+                CONSTRAINT uq_message_dialog_request UNIQUE (dialog_id, client_request_id),
+                CONSTRAINT uq_message_answer_to UNIQUE (answer_to_id),
+                CONSTRAINT ck_message_author CHECK (author IN ('USER', 'BOT')),
+                CONSTRAINT ck_message_text CHECK (char_length(btrim(text)) BETWEEN 1 AND 4000),
+                CONSTRAINT ck_message_author_fields CHECK (
+                    (author = 'USER' AND client_request_id IS NOT NULL
+                        AND answer_to_id IS NULL AND answer_type IS NULL)
+                    OR (author = 'BOT' AND client_request_id IS NULL
+                        AND answer_to_id IS NOT NULL AND answer_type IS NOT NULL AND answer_type = 'TEST')
+                )
+            );
+
+            CREATE INDEX ix_message_dialog_created
+                ON support_bot.message (dialog_id, created_at, id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

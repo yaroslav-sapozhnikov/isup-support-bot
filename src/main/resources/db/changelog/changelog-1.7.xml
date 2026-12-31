@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+    <changeSet id="20261230-04" author="support-bot-public">
+        <sql>
+            ALTER TABLE support_bot.knowledge_chunk DROP CONSTRAINT fk_knowledge_chunk_version;
+            ALTER TABLE support_bot.knowledge_version DROP CONSTRAINT fk_knowledge_version_document;
+
+            ALTER TABLE support_bot.knowledge_document
+                ADD COLUMN markdown text,
+                ADD COLUMN checksum char(64),
+                ADD COLUMN status varchar(16),
+                ADD COLUMN embedding_provider varchar(16),
+                ADD COLUMN embedding_model varchar(128),
+                ADD COLUMN embedding_dimensions integer,
+                ADD COLUMN activated_at timestamptz,
+                ADD COLUMN withdrawn_at timestamptz,
+                ADD COLUMN failure_code varchar(64);
+            ALTER TABLE support_bot.knowledge_document ALTER COLUMN creation_request_id DROP NOT NULL;
+
+            WITH live_winner AS (
+                SELECT DISTINCT ON (checksum) id, checksum
+                FROM support_bot.knowledge_version
+                WHERE status IN ('PREPARING', 'ACTIVE')
+                ORDER BY checksum,
+                         CASE status WHEN 'ACTIVE' THEN 0 ELSE 1 END,
+                         created_at DESC, id DESC
+            )
+            INSERT INTO support_bot.knowledge_document (
+                id, title, markdown, checksum, status, embedding_provider, embedding_model,
+                embedding_dimensions, created_by, created_at, updated_at, activated_at, withdrawn_at, failure_code
+            )
+            SELECT version.id, document.title, version.markdown, version.checksum,
+                   CASE
+                       WHEN version.status = 'SUPERSEDED'
+                            OR version.status IN ('PREPARING', 'ACTIVE') AND winner.id IS NULL
+                       THEN 'WITHDRAWN'
+                       ELSE version.status
+                   END,
+                   version.embedding_provider, version.embedding_model, version.embedding_dimensions,
+                   version.created_by, version.created_at, version.updated_at, version.activated_at,
+                   CASE
+                       WHEN version.status = 'SUPERSEDED'
+                            OR version.status IN ('PREPARING', 'ACTIVE') AND winner.id IS NULL
+                       THEN version.updated_at
+                   END,
+                   version.failure_code
+            FROM support_bot.knowledge_version version
+            JOIN support_bot.knowledge_document document ON document.id = version.document_id
+            LEFT JOIN live_winner winner ON winner.checksum = version.checksum AND winner.id = version.id;
+
+            ALTER TABLE support_bot.knowledge_chunk RENAME COLUMN version_id TO document_id;
+            DELETE FROM support_bot.knowledge_document
+            WHERE id NOT IN (SELECT id FROM support_bot.knowledge_version);
+            ALTER TABLE support_bot.knowledge_document
+                ALTER COLUMN markdown SET NOT NULL,
+                ALTER COLUMN checksum SET NOT NULL,
+                ALTER COLUMN status SET NOT NULL,
+                ALTER COLUMN embedding_provider SET NOT NULL,
+                ALTER COLUMN embedding_model SET NOT NULL,
+                ALTER COLUMN embedding_dimensions SET NOT NULL;
+            DROP TABLE support_bot.knowledge_version;
+            ALTER TABLE support_bot.knowledge_document DROP COLUMN creation_request_id;
+
+            ALTER TABLE support_bot.knowledge_chunk
+                ADD CONSTRAINT fk_knowledge_chunk_document
+                    FOREIGN KEY (document_id) REFERENCES support_bot.knowledge_document (id),
+                ADD CONSTRAINT uq_knowledge_chunk_document_index UNIQUE (document_id, chunk_index);
+            ALTER TABLE support_bot.knowledge_document
+                ADD CONSTRAINT ck_knowledge_document_markdown CHECK (char_length(btrim(markdown)) > 0),
+                ADD CONSTRAINT ck_knowledge_document_checksum CHECK (char_length(checksum) = 64),
+                ADD CONSTRAINT ck_knowledge_document_status CHECK (
+                    status IN ('PREPARING', 'ACTIVE', 'WITHDRAWN', 'FAILED')
+                ),
+                ADD CONSTRAINT ck_knowledge_document_provider CHECK (
+                    embedding_provider IN ('STUB', 'GIGACHAT', 'CLOUD_RU')
+                ),
+                ADD CONSTRAINT ck_knowledge_document_dimensions CHECK (embedding_dimensions = 1024),
+                ADD CONSTRAINT ck_knowledge_document_activation CHECK (
+                    status = 'ACTIVE' AND activated_at IS NOT NULL
+                    OR status &lt;&gt; 'ACTIVE'
+                ),
+                ADD CONSTRAINT ck_knowledge_document_withdrawal CHECK (
+                    status = 'WITHDRAWN' AND withdrawn_at IS NOT NULL
+                    OR status &lt;&gt; 'WITHDRAWN'
+                ),
+                ADD CONSTRAINT ck_knowledge_document_failure CHECK (
+                    status = 'FAILED' AND failure_code IS NOT NULL AND char_length(btrim(failure_code)) > 0
+                    OR status &lt;&gt; 'FAILED' AND failure_code IS NULL
+                );
+            CREATE UNIQUE INDEX knowledge_document_live_content_uq
+                ON support_bot.knowledge_document (checksum)
+                WHERE status IN ('PREPARING', 'ACTIVE');
+
+            ALTER TABLE support_bot.message RENAME COLUMN knowledge_version_ids TO knowledge_document_ids;
+            ALTER TABLE support_bot.message RENAME CONSTRAINT ck_message_knowledge_versions
+                TO ck_message_knowledge_documents;
+        </sql>
+    </changeSet>
+</databaseChangeLog>
